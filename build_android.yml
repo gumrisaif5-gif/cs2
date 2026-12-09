@@ -1,0 +1,66 @@
+name: Build Android APK
+
+on:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-android:
+    name: Build debug APK
+    runs-on: ubuntu-latest
+    container:
+      image: barichello/godot-ci:4.7.2
+    timeout-minutes: 40
+
+    env:
+      ANDROID_HOME: /root/android-sdk
+      ANDROID_SDK_ROOT: /root/android-sdk
+      GODOT_ANDROID_KEYSTORE_DEBUG_PATH: /root/debug.keystore
+      GODOT_ANDROID_KEYSTORE_DEBUG_USER: androiddebugkey
+      GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD: android
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Copy Godot export templates and editor settings
+        run: |
+          mkdir -p "$HOME/.local/share/godot/export_templates"
+          cp -rn /root/.local/share/godot/export_templates/. "$HOME/.local/share/godot/export_templates/" || true
+          mkdir -p "$HOME/.config/godot"
+          cp -n /root/.config/godot/editor_settings-*.tres "$HOME/.config/godot/" 2>/dev/null || true
+          echo "Templates:"
+          ls -la "$HOME/.local/share/godot/export_templates"
+
+      - name: Install recent Android build tools
+        run: |
+          SDKMANAGER="$(find "$ANDROID_SDK_ROOT/cmdline-tools" -type f -name sdkmanager 2>/dev/null | head -n 1)"
+          if [ -n "$SDKMANAGER" ]; then
+            yes | "$SDKMANAGER" --sdk_root="$ANDROID_SDK_ROOT" "platform-tools" || true
+            yes | "$SDKMANAGER" --sdk_root="$ANDROID_SDK_ROOT" "build-tools;36.0.0" || \
+              yes | "$SDKMANAGER" --sdk_root="$ANDROID_SDK_ROOT" "build-tools;35.0.1" || true
+          fi
+          echo "Installed build-tools:"
+          ls -la "$ANDROID_SDK_ROOT/build-tools" || true
+
+      - name: Import project resources
+        run: |
+          godot --headless --import
+
+      - name: Export debug APK
+        run: |
+          mkdir -p build
+          godot --headless --export-debug "Android" build/OfflineStrike.apk
+          ls -la build
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: offline-strike-debug-apk
+          path: build/OfflineStrike.apk
+          if-no-files-found: error
+          retention-days: 30
